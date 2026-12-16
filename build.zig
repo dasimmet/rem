@@ -22,7 +22,7 @@ pub fn build(b: *Build) void {
         .target = config.target,
         .optimize = config.optimize,
     });
-    const ncr = compatNamedCharacterReferences(b, upstream_ncr, config);
+    const ncr = upstream_ncr.module("named_character_references");
 
     const rem = b.addModule("rem", .{
         .root_source_file = b.path("rem.zig"),
@@ -102,46 +102,4 @@ fn addExample(b: *Build, config: Config, rem: *Module) void {
 
     const step = b.step("example", "Run an example program");
     step.dependOn(&b.addRunArtifact(example).step);
-}
-
-fn compatNamedCharacterReferences(b: *Build, dep: *Build.Dependency, config: Config) *Module {
-    const wf = b.addWriteFiles();
-    const tool_src = wf.add("ncr_compat.zig",
-        \\const std = @import("std");
-        \\
-        \\pub fn main(init: std.process.Init) !void {
-        \\    const io = init.io;
-        \\    const arena = init.arena.allocator();
-        \\    const args = try init.minimal.args.toSlice(arena);
-        \\    const cwd = std.Io.Dir.cwd();
-        \\    var content = try cwd.readFileAlloc(io, args[1], arena, .limited(16 * 1024 * 1024));
-        \\    if (std.mem.indexOf(u8, content, "builtin.mode == .Debug") != null) {
-        \\        content = try std.mem.replaceOwned(u8, arena, content, "builtin.mode == .Debug", "builtin.mode == .debug");
-        \\    }
-        \\    const out_file = try cwd.createFile(io, args[2], .{});
-        \\    defer out_file.close(io);
-        \\    var out_buf: [8192]u8 = undefined;
-        \\    var out_writer = out_file.writer(io, &out_buf);
-        \\    try out_writer.interface.writeAll(content);
-        \\    try out_writer.interface.flush();
-        \\}
-        \\
-    );
-    const tool = b.addExecutable(.{
-        .name = "ncr_compat",
-        .root_module = b.createModule(.{
-            .root_source_file = tool_src,
-            .target = b.graph.host,
-            .optimize = .debug,
-        }),
-    });
-    const run = b.addRunArtifact(tool);
-    const upstream_mod = dep.module("named_character_references");
-    run.addFileArg(upstream_mod.root_source_file.?);
-    const patched = run.addOutputFileArg("named_character_references.zig");
-    return b.createModule(.{
-        .root_source_file = patched,
-        .target = config.target,
-        .optimize = config.optimize,
-    });
 }
